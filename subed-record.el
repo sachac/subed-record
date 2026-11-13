@@ -375,6 +375,8 @@ modified list of plists."
 								(if subed-record-override-output-filename
 										(plist-put info :output filename)
 									(when val
+										(when (subed-record-get-directive "#+CHAPTERS" val)
+											(plist-put info :chapters (subed-record-get-directive "#+CHAPTERS" val)))
 										(when (string-match "#\\+OUTPUT: \\(.+?\\)\\(\n\\|$\\)" val)
 											(setq filename (expand-file-name (match-string 1 val)))
 											(setq info (plist-put info :output filename))
@@ -607,15 +609,17 @@ If CONTEXT is specified, copy those settings."
 
 (defun subed-record-compile--format-tracks (list &optional include)
   "Prepare LIST for use in `compile-media.'"
-	(setq include (or include '(text audio video subtitles)))
+	(setq include (or include '(text audio video subtitles chapters)))
 	(let ((text (and (member 'text include) (subed-record-compile--selection-descriptions list)))
 				(video (and (member 'video include) (subed-record-compile--selection-visuals list)))
 				(audio (and (member 'audio include) (subed-record-compile--selection-audio list)))
-        (subtitles (and (member 'subtitles include) (subed-record-adjust-subtitle-list list))))
+        (subtitles (and (member 'subtitles include) (subed-record-adjust-subtitle-list list)))
+				(chapters (and (member 'chapters include) (subed-record-compile--selection-chapters list))))
 		(append
 		 (when video (list (cons 'video video)))
 		 (when audio (list (cons 'audio audio)))
 		 (when text (list (cons 'text text)))
+		 (when chapters (list (cons 'chapters chapters)))
      (when subtitles (list (cons 'subtitles (list :subtitles subtitles)))))))
 
 (defun subed-record-compile-get-selection-for-region (beg end)
@@ -675,6 +679,29 @@ except the last one."
 				 (setq start-time (+ start-time
 														 (- (plist-get entry :stop-ms)
 																(plist-get entry :start-ms))))))
+		 selection)))
+
+(defun subed-record-compile--selection-chapters (selection)
+	"Return selection segments containing chapters."
+	(let ((start-time 0)
+				(chapter-directive (plist-get (car selection) :chapters)))
+		(seq-keep
+		 (lambda (entry)
+			 (prog1
+					 (if chapter-directive
+							 (when (plist-get entry :description)
+								 (list :start-ms start-time
+											 :stop-ms (+ start-time (- (plist-get entry :stop-ms)
+																								 (plist-get entry :start-ms)))
+											 :text (plist-get entry :description)))
+						 (when (plist-get entry :comment)
+							 (list :start-ms start-time
+										 :stop-ms (+ start-time (- (plist-get entry :stop-ms)
+																							 (plist-get entry :start-ms)))
+										 :text (subed-record-remove-directives (plist-get entry :comment)))))
+				 (setq start-time (+ start-time
+															 (- (plist-get entry :stop-ms)
+																	(plist-get entry :start-ms))))))
 		 selection)))
 
 (defun subed-record-compile--selection-visuals (selection)
