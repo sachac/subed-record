@@ -353,6 +353,7 @@ If nil, do not leave space for captions."
 (defcustom subed-record-compile-info-list-functions
 	'(subed-record-compile-add-open-captions
 		subed-record-compile-get-visuals-from-org
+		subed-record-compile-add-media-file-by-default
 		subed-record-compile-get-audio-info
 		subed-record-compile-get-output-file-from-org
     subed-record-compile-get-interleaved-file-from-org)
@@ -458,6 +459,15 @@ INFO should be a single cue."
 								 (plist-get context (car prop)))
 				(setcar result (plist-put (car result) (car prop) (plist-get context (car prop)))))))
 	result)
+
+(defun subed-record-compile-add-media-file-by-default (list &optional context)
+	"Add the current media file as the default."
+	(when (and (null (plist-get (car list) :visual-file))
+						 (subed-media-file)
+						 (member (file-name-extension (subed-media-file)) subed-video-extensions))
+		(plist-put (car list) :visual-file (subed-media-file))
+		(plist-put (car list) :options "same-edits"))
+	list)
 
 (defun subed-record-compile-get-visuals-from-org (list &optional context)
   "Get visual information from Org syntax and store it in INFO."
