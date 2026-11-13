@@ -141,15 +141,16 @@ Use 'arecord -l' at the command line to find out what device to use."
 (defun subed-record-start-segment ()
   "Start a recording segment."
   (interactive)
-  (subed-set-subtitle-time-start (subed-record-offset-ms))
-  (subed-set-subtitle-time-stop 0)
-  (recenter)
-  (run-hooks 'subed-record-start-segment-hook))
+	(when (derived-mode-p 'subed-mode)
+		(subed-set-subtitle-time-start (subed-record-offset-ms))
+		(subed-set-subtitle-time-stop 0)
+		(recenter))
+	(run-hooks 'subed-record-start-segment-hook))
 
-(defun subed-record-start-recording (&optional filename)
+(defun subed-record-start-recording (&optional filename start-time)
   "Start recording. Save results to FILENAME."
   (interactive (list (when current-prefix-arg
-                         (read-file-name "File: "))))
+                       (read-file-name "File: "))))
   (setq filename
         (or filename
             (concat (file-name-sans-extension (buffer-file-name))
@@ -157,7 +158,7 @@ Use 'arecord -l' at the command line to find out what device to use."
 								    (format-time-string "%Y-%m-%d-%H%M%S")
 								    subed-record-extension)))
   (setq subed-record-filename filename)
-  (setq subed-record-start-time (current-time))
+  (setq subed-record-start-time (or start-time (current-time)))
   (if (process-live-p subed-record-process)
       (quit-process subed-record-process))
   (pcase subed-record-backend
@@ -1281,8 +1282,11 @@ you want to keep."
                                                     word-data-file
                                                     &optional
                                                     output-file
-                                                    fuzz-before fuzz-after)
-  "Fuzzy-match PHRASE-LIST against WORD-DATA-FILE and return a list of subtitles."
+                                                    fuzz-before fuzz-after
+																										start-time
+																										stop-time)
+  "Fuzzy-match PHRASE-LIST against WORD-DATA-FILE and return a list of subtitles.
+If START-TIME and STOP-TIME are specified, consider only those times."
   (interactive (list (split-string
                       (if (region-active-p)
                           (buffer-substring
@@ -1296,76 +1300,129 @@ you want to keep."
   (setq fuzz-after (or fuzz-after 5))
   (let* ((json-object-type 'alist)
          (json-array-type 'list)
-         (all-words (if (listp word-data-file) word-data-file (subed-word-data-parse-file word-data-file)))
+				 (buffer-time 100)
+         (all-words
+					(seq-filter
+					 (lambda (o)
+						 (and (or (not start-time) (>= (alist-get 'start o) (- start-time buffer-time)))
+									(or (not stop-time) (<= (alist-get 'end o) (+ stop-time buffer-time)))))
+					 (if (listp word-data-file)
+							 word-data-file
+						 (subed-word-data-parse-file word-data-file))))
          (all-words-len (length all-words))
          results
+				 missing
          subtitles)
     (dolist (phrase phrase-list)
       (let* ((target-words (string-trim phrase))
              (target-string-length (length target-words))
-             (target-word-count (length (split-string target-words " "))))
-        (dotimes (i (length all-words))
-          (let ((best-score 1.0)
-                best-window)
-            (cl-loop
-             for flex from fuzz-before to (min (- all-words-len i) fuzz-after)
-             do
-             (let ((current-len (+ target-word-count flex)))
-               (when (> current-len 0)
-                 (let* ((window (seq-subseq all-words i (min all-words-len (+ i current-len))))
-                        (window-string (string-join (mapcar (lambda (o) (alist-get 'text o)) window) " "))
-                        (window-score (/ (string-distance window-string target-words)
-                                         (* 1.0 (max (length window-string)
-                                                     target-string-length)))))
-                   (when (and (< window-score subed-word-data-compare-normalized-string-distance-threshold)
-                              (< window-score best-score))
-                     (setq best-score window-score)
-                     (setq best-window `((start . ,(floor (alist-get 'start (car window))))
-                                         (end . ,(floor (alist-get 'end (car (last window)))))
-                                         (window . ,window)
-                                         (score . ,window-score)
-                                         (window-string . ,window-string)
-                                         (target . ,target-words))))))))
-            (when best-window
-              ;; Possibly overlapping, compare scores
-              (if (and (eq (alist-get 'end (car results))
-                           (alist-get 'end best-window)))
-                  (when (< (alist-get 'score best-window)
-                           (alist-get 'score (car results)))
-                    (setf (car results) best-window))
-                (push best-window results)))))))
+             (target-word-count (length (split-string target-words " ")))
+						 best-window
+						 (start 0)
+						 (best-score 1.0))
+				;; start of window
+        (cl-loop
+				 for i from start to all-words-len
+				 do
+				 (cl-loop
+          for flex from fuzz-before to (min (- all-words-len i) fuzz-after)
+          do
+					;; fuzz the window length
+          (let ((current-len (+ target-word-count flex)))
+            (when (> current-len 0)
+              (let* ((window (seq-subseq all-words i (min all-words-len (+ i current-len))))
+                     (window-string (string-join (mapcar (lambda (o) (alist-get 'text o)) window) " "))
+                     (window-score (/ (string-distance window-string target-words)
+                                      (* 1.0 (max (length window-string)
+                                                  target-string-length)))))
+                (when (and (< window-score subed-word-data-compare-normalized-string-distance-threshold)
+                           (< window-score best-score))
+                  (setq best-score window-score)
+                  (setq best-window `((start . ,(floor (alist-get 'start (car window))))
+                                      (end . ,(floor (alist-get 'end (car (last window)))))
+                                      (window . ,window)
+                                      (score . ,window-score)
+																			(missing . ,missing)
+                                      (window-string . ,window-string)
+                                      (target . ,target-words)))
+									(setq missing nil)))))
+					(when best-window
+						;; Possibly overlapping, compare scores
+						(if (and (eq (alist-get 'end (car results))
+												 (alist-get 'end best-window)))
+								(when (< (alist-get 'score best-window)
+												 (alist-get 'score (car results)))
+									(setf (car results) best-window))
+							(push best-window results))
+						(setq start (+ start (length (alist-get 'window best-window)))))))
+				(unless best-window
+					(setq missing (cons target-words missing)))))
     (setq results (nreverse results))
     (setq subtitles (subed-record-format-approximate-matches-as-subtitles results))
-    (let ((media-file (subed-guess-media-file nil word-data-file)))
-      (mapc (lambda (o)
-              (setf (elt o 4)
-                    (subed-record-set-directive "#+AUDIO" media-file (or (elt o 4) ""))))
-            subtitles))
+		(when (and (stringp output-file) (stringp word-data-file))
+			(let ((media-file (subed-guess-media-file nil word-data-file)))
+				(mapc (lambda (o)
+								(setf (elt o 4)
+											(subed-record-set-directive "#+AUDIO" media-file (or (elt o 4) ""))))
+							subtitles)))
     (cond
      ((stringp output-file)
-      (subed-create-file output-file subtitles))
+      (subed-create-file output-file subtitles t))
      ((eq output-file t) subtitles)
      (t results))))
 
+;;;###autoload
 (defun subed-record-extract-last-phrases (phrase-list
                               word-data-file
                               output-file
-                              &optional fuzz-before fuzz-after)
-  "Fuzzy-match PHRASE-LIST against WORD-DATA-FILE and return a list of subtitles..
-This implements a sliding window search similar to the Python phrase-search.py,
-using normalization and similarity functions from subed-word-data.el."
+                              &optional fuzz-before fuzz-after
+															start-time stop-time)
+  "Fuzzy-match PHRASE-LIST against WORD-DATA-FILE and return a list of subtitles.
+This implements a sliding window search.  If called interactively
+from a subed file with word data loaded and with an active region,
+replace the subtitles in that region."
   (interactive (list (split-string
-                      (if (region-active-p)
-                          (buffer-substring
-                           (region-beginning)
-                           (region-end))
-                        (read-string "Phrases (one per line): "))
+                      (cond
+											 ((and (derived-mode-p 'subed-mode)
+														 (region-active-p))
+												(subed-subtitle-list-text
+												 (subed-subtitle-list (region-beginning)
+																							(region-end))))
+											 ((derived-mode-p 'subed-mode) ; no region
+												(subed-subtitle-text))
+											 ((region-active-p)
+												(buffer-substring
+                         (region-beginning)
+                         (region-end)))
+											 (t
+												(read-string "Phrases (one per line): ")))
                       "\n" t)
-                     (read-file-name "Word timing data: ")
-                     (read-file-name "Output file: ")))
+										 (if (and (derived-mode-p 'subed-mode)
+															subed-word-data--cache)
+												 subed-word-data--cache
+											 (read-file-name "Word timing data: "))
+										 (if (derived-mode-p 'subed-mode)
+												 nil
+											 (read-file-name "Output VTT: "))
+										 nil nil  					; fuzz
+										 (when (derived-mode-p 'subed-mode)
+											 (if (region-active-p)
+													 (save-excursion
+														 (goto-char (region-beginning))
+														 (subed-subtitle-msecs-start))
+												 (subed-subtitle-msecs-start)))
+										 (when (derived-mode-p 'subed-mode)
+											 (if (region-active-p)
+													 (save-excursion
+														 (goto-char (region-end))
+														 (subed-subtitle-msecs-stop))
+												 (subed-subtitle-msecs-stop)))))
   (let* ((data
           (subed-record-extract-all-approximately-matching-phrases
-           phrase-list word-data-file nil fuzz-before fuzz-after))
+           phrase-list word-data-file nil
+					 fuzz-before fuzz-after
+					 start-time
+					 stop-time))
          (grouped (seq-group-by (lambda (o) (alist-get 'target o))
                                 data))
          (last (mapcar (lambda (o) (car (last (cdr o))))
