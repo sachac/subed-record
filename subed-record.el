@@ -1727,6 +1727,27 @@ If called with \\[universal-argument], do not crop, redact, or scale."
 				(kill-new (concat (insert "ffmpeg " (mapconcat #'shell-quote-argument args " ") "\n")))
 				(apply #'start-process "ffmpeg" (current-buffer) "ffmpeg" args)))))
 
+;;;###autoload
+(defun subed-record-align-sections-by-audio ()
+  "Re-run subed-align-region on sections by audio."
+  (interactive)
+	(let ((start (subed-subtitle-start-pos))
+				end)
+		(while (re-search-forward "^#\\+AUDIO" nil t)
+			(setq end (1- (subed-subtitle-start-pos)))
+			(save-excursion
+				(goto-char start)
+				(subed-align-region
+				 (subed-media-file)
+				 start
+				 end))
+			(setq start (point)))
+		(goto-char (eobp))
+		(subed-align-region
+		 (subed-media-file)
+		 start
+		 (point))))
+
 (provide 'subed-record)
 
 ;;; subed-record.el ends here
