@@ -319,15 +319,7 @@ Point is in the new segment.")
   (interactive)
   (let ((end-time (subed-record-offset-ms)))
     (subed-set-subtitle-time-stop (- end-time subed-record-offset-ms-from-end))
-		(subed-set-subtitle-comment
-		 (concat
-			(if (subed-subtitle-comment)
-					(concat (string-trim (replace-regexp-in-string
-									              "#\\+AUDIO: .*\\(\n\\|$\\)?" ""
-									              (subed-subtitle-comment)))
-									"\n")
-				"")
-			(format "#+AUDIO: %s" subed-record-filename)))
+		(subed-record-set-directive "#+AUDIO" subed-record-filename)
     (unless stay-put
       (run-hooks 'subed-record-accept-segment-hook)
       (when (subed-forward-subtitle-text)
