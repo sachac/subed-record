@@ -1061,6 +1061,14 @@ other, and directives will be removed."
 		(when (re-search-backward "#\\+AUDIO: \\(.+\\)" nil t)
 			(match-string 1))))
 
+(defun subed-record-visual-file ()
+	"Return the media file."
+	(save-excursion
+		(subed-jump-to-subtitle-end)
+		(if (re-search-backward "\\[\\[\\(.+\\)\\]\\]" nil t)
+				(match-string 1)
+			(subed-media-file))))
+
 (defun subed-record-ensure-same-file ()
   (unless (string= (file-truename (subed-media-file))
                    subed-mpv-media-file)
@@ -1663,11 +1671,11 @@ If called with \\[universal-argument], do not crop, redact, or scale."
 	(when (and (subed-record-get-directive "#+SCREENSHOT_TIME")
 						 (subed-record-get-directive "#+SCREENSHOT"))
 		(compile-media-get-video-frame
-		 (subed-media-file)
+		 (subed-record-visual-file)
 		 (subed-record-get-directive "#+SCREENSHOT_TIME")
 		 (subed-record-get-directive "#+SCREENSHOT")
 		 (unless skip-directives
-			 `(:crop ,(subed-record-get-directive "#+SCREENSHOT_CROP")
+			 `(:crop ,(or (subed-record-get-directive "#+SCREENSHOT_CROP") (subed-record-get-directive "#+CROP"))
 							 :redact ,(subed-record-get-directive "#+SCREENSHOT_REDACT")
 							 :scale  ,(subed-record-get-directive "#+SCREENSHOT_SCALE")
 							 )))))
