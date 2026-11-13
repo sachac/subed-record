@@ -713,15 +713,32 @@ except the last one."
       (when (plist-get (car selection) :visual-file)
         (setq current (copy-sequence (car selection)))
         (setq current (plist-put current :duration-ms 0))
+				(when-let* ((crop (or (subed-record-get-directive "#+CROP" (plist-get (car selection) :comment))
+															(plist-get (car selection) :crop))))
+					(cl-destructuring-bind (x1 y1 x2 y2) (mapcar 'string-to-number (split-string crop))
+						(plist-put current :x1 x1)
+						(plist-put current :y1 y1)
+						(plist-put current :x2 x2)
+						(plist-put current :y2 y2)))
 				(when (and (plist-get (car selection) :comment)
 									 (string-match "loop-if-shorter" (plist-get (car selection) :comment)))
 					(setq current (plist-put current :loop-if-shorter t)))
-  			(when (and (plist-get (car selection) :comment)
+  			(when (and (plist-get (car selection) :options)
 									 (string-match "same-edits" (or (plist-get (car selection) :options) "")))
 					(setq current
 								(plist-put
-								 current :same-edits
-								 (subed-record-compile--selection-audio selection))))
+								 current
+								 :same-edits
+								 (cons (car selection)
+											 (seq-take-while
+												(lambda (o) (not (plist-get o :visual-file))) (cdr selection)))))
+					;; set the original end time
+					(plist-put current
+										 :original-stop-ms
+										 (apply #'max
+														(mapcar
+														 (lambda (o) (plist-get o :stop-ms))
+														 (plist-get current :same-edits)))))
         (when (and (plist-get (car selection) :options)
 									 (string-match "change-rate \\([\\.0-9]?\\)"
                                  (or (plist-get (car selection) :options) "")))
