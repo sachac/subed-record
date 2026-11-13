@@ -1018,17 +1018,28 @@ other, and directives will be removed."
 (defun subed-record-compile-test-visuals (&optional limit)
   (interactive "p")
   (let* ((visuals
-          (seq-filter (lambda (o) (plist-get o :visual-file))
-                      (subed-record-compile-get-base-selection (point-min) (point-max))))
+					;; visual changes; TODO: crop, rdact
+					(seq-filter (lambda (o) (plist-get o :visual-file))
+											(subed-record-compile--selection-visuals
+											 (subed-record-compile-get-base-selection (point-min) (point-max)))))
          (tracks
-          (subed-record-compile--format-tracks
-           (seq-map
-            (lambda (o)
-              (setf o (plist-put o :stop-ms (+ 1000 (plist-get o :start-ms))))
-              o)
-            (if (and (numberp limit) (> limit 1))
-                (seq-take visuals limit)
-              visuals)))))
+					(list
+					 (cons 'video
+								 (seq-map
+									(lambda (o)
+										(if (plist-get o :same-edits)
+												(progn
+													(plist-put o :start-ms (plist-get (car (plist-get o :same-edits)) :start-ms))
+													(plist-put o :stop-ms
+																		 (min
+																			(+ (plist-get o :start-ms) 1000)
+																			(plist-get (car (plist-get o :same-edits)) :stop-ms))))
+											(plist-put o :start-ms (or (plist-get o :start-ms) 0))
+											(plist-put o :stop-ms (+ 1000 (or (plist-get o :start-ms) 0))))
+										o)
+									(if (and (numberp limit) (> limit 1))
+											(seq-take visuals limit)
+										visuals))))))
     (compile-media tracks subed-record-compile-output-filename)))
 
 (defun subed-record-compile-format-as-audacity-labels (list)
