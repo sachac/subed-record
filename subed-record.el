@@ -80,6 +80,11 @@ This should account for the sound of the keystroke."
                  (const nil))
   :group 'subed-record)
 
+(defcustom subed-record-obs-recording-dir "~/recordings"
+	"Path to recording directory."
+  :type 'string
+  :group 'subed-record)
+
 (defcustom subed-record-sox-executable "rec"
   "Rec command used if `subed-record-backend' is set to 'sox."
   :group 'subed-record
@@ -163,35 +168,57 @@ Use 'arecord -l' at the command line to find out what device to use."
     ('obs
      (when (not (websocket-openp obs-websocket))
        (obs-websocket-connect))
-		 ;; filename is ignored. StopRecord will set filename
-     (obs-websocket-send "GetRecordDirectory")
-     (obs-websocket-send "StartRecord"))
+     (obs-websocket-send
+			"StartRecord"
+			:callback (lambda (&rest _)
+									(setq subed-record-filename (subed-record-latest-file subed-record-obs-recording-dir)))))
     ('ffmpeg
      (subed-record-ffmpeg-start filename))
     ('sox
      (subed-record-sox-start filename)))
   (message "Recording...")
-  (set-transient-map
-   subed-record-map
-   (lambda ()
-     (and (not (memq this-command '(subed-record-stop-recording
-                                    subed-record-accept-and-stop)))
-          (lookup-key subed-record-map (this-command-keys)))))
-  (subed-record-start-segment))
+	(when (derived-mode-p 'subed-mode)
+		(set-transient-map
+		 subed-record-map
+		 (lambda ()
+			 (and (not (memq this-command '(subed-record-stop-recording
+																			subed-record-accept-and-stop)))
+						(lookup-key subed-record-map (this-command-keys)))))
+		(subed-record-start-segment)))
 
 (defun subed-record-offset-ms (&optional time)
   "Milliseconds since the start of recording."
   (* (float-time (time-subtract (or time (current-time)) subed-record-start-time)) 1000.0))
 
+(defun subed-record-latest-file (path &optional filter)
+  "Return the newest file in PATH. Optionally filter by FILTER."
+	(if (listp path)
+			(car
+			 (sort (mapcar (lambda (dir) (subed-record-latest-file dir)) path)
+						 #'file-newer-than-file-p))
+		(car
+		 (sort (seq-remove
+						(if filter
+								(lambda (o)
+									(or (file-directory-p o)
+											(cond
+											 ((stringp filter)
+												(not (string-match filter o)))
+											 ((functionp filter)
+												(not (funcall filter o))))))
+							#'file-directory-p)
+						(directory-files path 'full (and (stringp filter) filter) t))
+					 #'file-newer-than-file-p))))
+
 (defun subed-record-get-filename-from-obs-stop-record-callback (_frame payload)
   (when-let (d (plist-get payload :d))
     (when-let (requestStatus (plist-get d :requestStatus))
       (when-let (result (plist-get requestStatus :result))
-	(when-let (responseData (plist-get d :responseData))
-	  (when-let (fn (plist-get responseData :outputPath))
-	    (unless fn
-	      (error "Failed to get output filename on StopRecord request")
-	      (setq subed-record-filename fn))))))))
+				(when-let (responseData (plist-get d :responseData))
+					(when-let (fn (plist-get responseData :outputPath))
+						(unless fn
+							(error "Failed to get output filename on StopRecord request")
+							(setq subed-record-filename fn))))))))
 
 (defvar subed-record-finished-hook nil "Functions to run after stopping the recording.")
 (defun subed-record-stop-recording (&optional time)
@@ -201,7 +228,7 @@ Use 'arecord -l' at the command line to find out what device to use."
   (setq subed-record-start-time nil)
 	(pcase subed-record-backend
 		('obs-old (obs-websocket-send "StopRecording"))
-		('obs (obs-websocket-send "StopRecord" #'subed-record-get-filename-from-obs-stop-record-callback))))
+		('obs (obs-websocket-send "StopRecord" :callback #'subed-record-get-filename-from-obs-stop-record-callback))))
 
 (defun subed-record-is-recording-p ()
   "Return non-nil if we are currently recording."
