@@ -1336,8 +1336,17 @@ you want to keep."
      (list nil
            (alist-get 'start o)
            (alist-get 'end o)
-           (or (alist-get 'target o) (allist-get 'text))
-           (when (alist-get 'window-string o) (format "#+ACTUAL: %s" (alist-get 'window-string o)))))
+					 (or (alist-get 'target o)
+							 (alist-get 'text o)
+							 (when (alist-get 'window-string o)
+								 (format "#+ACTUAL: %s" (alist-get 'window-string o)))
+							 "")
+					 (if (alist-get 'missing o)
+							 (mapconcat (lambda (s)
+														(format "#+MISSING: %s\n" s))
+													(reverse (alist-get 'missing o))
+													"")
+						 nil)))
    results))
 
 ;;;###autoload
