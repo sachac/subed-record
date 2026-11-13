@@ -1651,6 +1651,8 @@ BEG could be a list of subtitles."
 
 ;;; Screenshots and clips
 
+(defvar subed-record-show-screenshot-after-saving t "*Non-nil means show screenshot after saving.")
+
 ;;;###autoload
 (defun subed-record-save-screenshot ()
   "Save the MPV screenshot and note the time."
@@ -1668,7 +1670,10 @@ BEG could be a list of subtitles."
 		 ".jpg")))
 	(subed-record-set-directive
 	 "#+SCREENSHOT_TIME"
-	 (subed-msecs-to-timestamp subed-mpv-playback-position)))
+	 (subed-msecs-to-timestamp subed-mpv-playback-position))
+	(when subed-record-show-screenshot-after-saving
+		(sit-for 1)
+		(subed-record-open-screenshot-in-other-window)))
 
 ;;;###autoload
 (defun subed-record-save-screenshot-to-chapter-start ()
