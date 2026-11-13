@@ -1560,23 +1560,32 @@ replace the subtitles in that region."
 (defvar subed-record-extract-audio-rate 16000
   "Audio rate for clips.")
 
+;;;###autoload
+(defun subed-record-extract-video-region-to-file (output-file beg end)
+  "Extract video from BEG to END to OUTPUT-FILE."
+	(interactive (list (read-file-name "Output video: ")
+										 (region-beginning)
+										 (region-end)))
+  (let ((subed-record-override-output-filename (expand-file-name output-file)))
+    (subed-record-compile-video beg end '(video audio subtitles) t)))
+
 (defun subed-record-extract-audio-for-current-subtitle-to-file (output-file &optional sub)
   "Save the audio for the current subtitle to OUTPUT-FILE."
   (interactive (list (read-file-name "Output file: ")))
-    (if sub
-        (with-temp-buffer
-          (subed-vtt-mode)
-          (insert "WEBVTT\n\n")
-          (subed-append-subtitle-list (list sub))
-          (subed-record-extract-audio-for-current-subtitle-to-file output-file))
-      (let* ((subed-record-override-output-filename (expand-file-name output-file))
-             (compile-media-ffmpeg-audio-rate subed-record-extract-audio-rate)
-             (compile-media-ffmpeg-arguments subed-record-extract-audio-args)
-             (sub-beg (subed-subtitle-start-pos))
-             (sub-end (save-excursion
-                        (subed-jump-to-subtitle-end)
-                        (point))))
-        (subed-record-compile-audio sub-beg sub-end))))
+  (if sub
+      (with-temp-buffer
+        (subed-vtt-mode)
+        (insert "WEBVTT\n\n")
+        (subed-append-subtitle-list (list sub))
+        (subed-record-extract-audio-for-current-subtitle-to-file output-file))
+    (let* ((subed-record-override-output-filename (expand-file-name output-file))
+           (compile-media-ffmpeg-audio-rate subed-record-extract-audio-rate)
+           (compile-media-ffmpeg-arguments subed-record-extract-audio-args)
+           (sub-beg (subed-subtitle-start-pos))
+           (sub-end (save-excursion
+                      (subed-jump-to-subtitle-end)
+                      (point))))
+      (subed-record-compile-audio sub-beg sub-end))))
 
 (defun subed-record-insert-file (input-file)
   "Add INPUT-FILE at point."
