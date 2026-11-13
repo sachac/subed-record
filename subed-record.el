@@ -842,14 +842,12 @@ Returns an audio track."
 INCLUDE should be a list of the form (video audio subtitles)."
   (interactive (list (if (region-active-p) (min (point) (mark)) (point-min))
                      (if (region-active-p) (max (point) (mark)) (point-max))
-                     '(video audio subtitles)))
-  (setq include (or include '(video audio subtitles)))
+                     '(video audio subtitles text chapters)))
+  (setq include (or include '(video audio subtitles text chapters)))
   (let* ((selection
           (subed-record-compile-get-base-selection (or beg (point-min))
                                        (or end (point-max))))
-         (output-groups (subed-record-compile-group-by-output-file selection))
-				 (subed-record-sync (or (> (length output-groups) 1)
-										subed-record-sync)))
+         (output-groups (subed-record-compile-group-by-output-file selection)))
     (mapc
      (lambda (output-group)
 			 (let ((compile-media-output-video-width
@@ -860,18 +858,18 @@ INCLUDE should be a list of the form (video audio subtitles)."
 									compile-media-output-video-height)))
 				 (apply
 					(if subed-record-sync #'compile-media-sync #'compile-media)
-					(seq-filter
-					 (lambda (track) (member (car track) include))
-					 (subed-record-compile--format-tracks (subed-record-compile--interleave (cdr output-group))))
-					(car output-group)
-					(when (and play-afterwards (not subed-record-sync))
-						(list
-						 :sentinel
-						 (lambda (_ event)
-							 (when (string-match "finished" event)
-								 (mpv-play (car output-group))
-								 (when (functionp after-func)
-									 (funcall after-func))))))))
+					(append
+					 (list
+						(seq-filter
+						 (lambda (track) (member (car track) include))
+						 (subed-record-compile--format-tracks (subed-record-compile--interleave (cdr output-group))))
+						(car output-group))
+					 (when (and play-afterwards (not subed-record-sync))
+						 (lambda (results)
+							 (message "ASYNC RESULTS: %s" results)
+							 (mpv-play (car output-group))
+							 (when (functionp after-func)
+								 (funcall after-func)))))))
 			 (when (and subed-record-sync play-afterwards)
 				 (mpv-play (car output-group))))
      output-groups)))
@@ -891,11 +889,13 @@ CONTEXT can be a plist that sets up the context (ex: :interleave)."
     (mapc
      (lambda (output-group)
        (funcall
-        #'compile-media-sync
+        #'compile-media
         (seq-filter
          (lambda (track) (member (car track) include))
          (subed-record-compile--format-tracks (subed-record-compile--interleave (cdr output-group))))
-        (car output-group)))
+        (car output-group)
+				(lambda (result)
+					(prin1 result))))
      output-groups)
     output-groups))
 
