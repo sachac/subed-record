@@ -1502,8 +1502,25 @@ replace the subtitles in that region."
          (subtitles (subed-record-format-approximate-matches-as-subtitles last)))
     (cond
      ((stringp output-file)
-      (subed-create-file output-file subtitles))
-     ((eq output-file t) subtitles)
+      (subed-create-file output-file subtitles t)
+			(when (called-interactively-p 'any)
+				(find-file output-file)))
+		 ((and (derived-mode-p 'subed-mode)
+					 (region-active-p))
+			(delete-region (region-beginning) (region-end))
+			(subed-append-subtitle-list subtitles))
+		 ((derived-mode-p 'subed-mode) 			; no region
+			(subed-kill-subtitle)
+			(save-restriction
+				(narrow-to-region (point) (point))
+				(subed-append-subtitle-list subtitles)
+				(insert "\n")))
+     ((eq output-file t)
+			(if (called-interactively-p 'any)
+					(progn
+						(delete-region (region-beginning) (region-end))
+						(subed-append-subtitle-list subtitles))
+				subtitles))
      (t last))))
 
 (defun subed-record-extract-words (word word-data-file output-file)
