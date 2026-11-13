@@ -1661,7 +1661,7 @@ BEG could be a list of subtitles."
 	 "#+SCREENSHOT"
 	 (subed-mpv-screenshot
 		(concat
-		 (file-name-base (subed-media-file))
+		 (file-name-base (subed-record-visual-file))
 		 "-"
 		 (replace-regexp-in-string
 			"[^0-9]+"
