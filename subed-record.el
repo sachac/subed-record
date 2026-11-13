@@ -32,6 +32,7 @@
 ;; #+AUDIO:
 ;; #+CLOSED_CAPTIONS
 ;; #+OPEN_CAPTIONS
+;; #+CHAPTERS: text
 ;; #+SKIP
 ;; #+WIDTH
 ;; #+HEIGHT
@@ -39,7 +40,8 @@
 ;; #+PAD_LEFT: number of seconds
 ;; #+TRIM: hh:mm:ss.MMM-hh:mm:ss.MMM,hh:mm:ss.MMM-hh:mm:ss.MMM
 ;; or #+TRIM: hh:mm:ss.MMM --> hh:mm:ss.MMM, hh:mm:ss.MMM --> hh:mm:ss.MMM
-
+;; #+CROP
+;; #+OPTIONS: same-edits
 ;; #+INTERLEAVE
 
 ;; For more information, see README.org.
