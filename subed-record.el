@@ -424,11 +424,11 @@ modified list of plists."
 								(setq open-captions nil))
 							(when (string-match "#\\+OPEN_CAPTIONS *\\(.*\\)" (or (plist-get info :comment) ""))
 								(setq open-captions
-											(if (match-string 1 (plist-get info :comment))
+											(if (> (length (match-string 1 (plist-get info :comment))) 0)
 													(subed-record-parse-attributes (match-string 1 (plist-get info :comment)))
 												t)))
-							;; (when open-captions
-							;; 	(plist-put info :description (plist-get info :caption)))
+							(when open-captions
+								(plist-put info :description (plist-get info :caption)))
 							(plist-put info :open-captions open-captions)
 							info)
 						list)))
