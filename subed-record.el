@@ -1100,7 +1100,8 @@ other, and directives will be removed."
 	(add-hook 'subed-section-comments-as-chapters-functions #'subed-record-remove-directives t)
 	(setq-local subed-enforce-time-boundaries nil)
 	(add-hook 'subed-media-file-functions #'subed-record-media-file -100 t)
-  (add-hook 'subed-mpv-before-jump-hook #'subed-record-ensure-same-file nil t))
+  (add-hook 'subed-mpv-before-jump-hook #'subed-record-ensure-same-file nil t)
+	(add-hook 'post-command-hook #'subed--post-command-handler :append :local))
 
 (with-eval-after-load 'subed-waveform
   (define-key subed-waveform-svg-map [drag-mouse-1] #'subed-record-waveform-trim)
