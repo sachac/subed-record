@@ -373,7 +373,7 @@ modified list of plists."
 
 (defun subed-record-compile-get-output-file-from-org (list &optional context)
 	(let ((filename
-				 (or (plist-get context :output)
+				 (or (subed-record-get-last-property context :output)
 						 subed-record-override-output-filename
 						 subed-record-compile-output-filename)))
 		(mapcar (lambda (info)
@@ -769,6 +769,9 @@ except the last one."
 						(plist-put current :y1 y1)
 						(plist-put current :x2 x2)
 						(plist-put current :y2 y2)))
+				(when-let* ((redact (or (subed-record-get-directive "#+REDACT" (plist-get (car selection) :comment))
+																(plist-get (car selection) :redact))))
+					(plist-put current :redact redact))
 				(when (and (plist-get (car selection) :comment)
 									 (string-match "loop-if-shorter" (plist-get (car selection) :comment)))
 					(setq current (plist-put current :loop-if-shorter t)))
