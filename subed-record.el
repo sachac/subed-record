@@ -1297,6 +1297,7 @@ PROP should be a string like \"#+REFERENCE\"."
       (subed-set-subtitle-comment comment))
     comment))
 
+(defvar subed-record-directives-regexp "^\\(#\\|\\[\\[\\).+?\\(\n\\|$\\)" "Regexp matching directives.")
 ;;;###autoload
 (defun subed-record-remove-directives (subtitles)
 	"Remove directives from SUBTITLES.
@@ -1304,11 +1305,11 @@ Works destructively.
 If SUBTITLES is a string with the comments for a subtitle,
 remove directives from that string."
 	(if (stringp subtitles)
-			(replace-regexp-in-string "^#.?+\\(\n\\|$\\)" "" subtitles)
+			(replace-regexp-in-string subed-record-directives-regexp "" subtitles)
 		(seq-map
 		 (lambda (cue)
 			 (when (elt cue 4)
-				 (setf (elt cue 4) (replace-regexp-in-string "^#.?+\\(\n\\|$\\)" "" (elt cue 4)))
+				 (setf (elt cue 4) (replace-regexp-in-string subed-record-directives-regexp "" (elt cue 4)))
 				 (when (string= (string-trim (elt cue 4)) "")
 					 (setf (elt cue 4) nil)))
 			 cue)
