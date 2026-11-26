@@ -886,7 +886,7 @@ Returns an audio track."
   ;;   (reverse result))
 	)
 
-(defvar subed-record-sync t "Do it synchronously.")
+(defvar subed-record-sync t "Do it synchronously. Requires the async library.")
 
 ;;;###autoload
 (defun subed-record-compile-video (&optional beg end include play-afterwards after-func)
@@ -917,11 +917,12 @@ INCLUDE should be a list of the form (video audio subtitles)."
 						 (subed-record-compile--format-tracks (subed-record-compile--interleave (cdr output-group))))
 						(car output-group))
 					 (when (and play-afterwards (not subed-record-sync))
-						 (lambda (results)
-							 (message "ASYNC RESULTS: %s" results)
-							 (mpv-play (car output-group))
-							 (when (functionp after-func)
-								 (funcall after-func)))))))
+						 (list
+							(lambda (results)
+								(message "ASYNC RESULTS: %s" results)
+								(mpv-play (car output-group))
+								(when (functionp after-func)
+									(funcall after-func))))))))
 			 (when (and subed-record-sync play-afterwards)
 				 (mpv-play (car output-group))))
      output-groups)))
