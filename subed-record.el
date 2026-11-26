@@ -1070,14 +1070,25 @@ other, and directives will be removed."
            (setq msecs (+ msecs duration)))))
      list)))
 
-(defun subed-record-compile-subtitles (filename &optional list)
-	"Write subtitles to FILENAME.
+(defun subed-record-compile-subtitles (&optional list output-file)
+	"Write subtitles.
+Use LIST and OUTPUT-FILE if specified.
 Subtitles timestamps will be reset so one subtitle follows the
 other, and directives will be removed."
-	(interactive (list (read-file-name "Output file: ")))
+	(interactive (list
+								nil
+								(when current-prefix-arg
+									(read-file-name "Output file: "))))
   (setq list (or list (subed-record-compile-get-base-selection)))
-	(subed-create-file filename (subed-record-adjust-subtitle-list list) t)
-	filename)
+	(mapcar (lambda (group)
+						(let ((filename (concat (file-name-sans-extension
+																		 (or output-file (plist-get (cadr group) :output)))
+																		".vtt")))
+							(subed-create-file
+							 filename
+							 (subed-record-adjust-subtitle-list (cdr group))
+							 t)))
+					(subed-record-compile-group-by-output-file list)))
 
 (defun subed-record-compile-test-visuals (&optional limit)
   (interactive "p")
