@@ -41,14 +41,20 @@
 ;; #+TRIM: hh:mm:ss.MMM-hh:mm:ss.MMM,hh:mm:ss.MMM-hh:mm:ss.MMM
 ;; or #+TRIM: hh:mm:ss.MMM --> hh:mm:ss.MMM, hh:mm:ss.MMM --> hh:mm:ss.MMM
 ;; #+CROP
+;; #+REDACT:
+;; #+AV_OFFSET: number of milliseconds, like you get from MPV
 ;; #+OPTIONS: same-edits
 ;; #+INTERLEAVE
 
 ;; For more information, see README.org.
 
 (require 'compile-media)
-(require 'subed)
-(require 'subed-word-data)
+
+(declare-function subed-waveform--update-overlay-svg "subed-waveform")
+(declare-function subed-create-file "subed-common")
+(declare-function subed-word-data-compare-normalized-string-distance "subed-word-data")
+(declare-function subed-word-data-parse-file "subed-word-data")
+(defvar subed-word-data--cache)
 
 ;;; Code:
 
