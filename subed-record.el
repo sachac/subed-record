@@ -597,6 +597,12 @@ If CONTEXT is specified, copy those settings."
 		result))
 
 (defun subed-record-compile--process-selection (list &optional context)
+	"Process the LIST of subtitles and add properties based on directives.
+LIST is a list of ((id start-ms stop-ms text comment) ...).
+See `subed-record-compile-info-list-functions'.  Removes subtitles with the =#+SKIP=
+directive.  If CONTEXT is non-nil, use it to inherit properties from
+previous subtitles.  Return a list of plists with :comment, :caption,
+:start-ms, :stop-ms, and other fields."
 	(seq-remove
 	 (lambda (c)
 		 (string-match "#\\+SKIP" (or (plist-get c :comment) "")))
@@ -612,7 +618,10 @@ If CONTEXT is specified, copy those settings."
 						list))))
 
 (defun subed-record-compile-get-base-selection (&optional beg end)
-  "Return entries for each caption."
+  "Return entries for each cue from BEG to END.
+
+This interprets the directives and adds the appropriate properties to
+the cues."
 	;; Some directives apply to all succeeding subtitles,
 	;; like #+OUTPUT, #+AUDIO, #+CLOSED_CAPTIONS, and #+OPEN_CAPTIONS.
 	;; We need to process the previous ones as well.
