@@ -454,12 +454,32 @@ INFO should be a single cue."
 						 info properties))
 					list))
 
+(defun subed-record-get-last-property (context prop)
+  "Return the last value for PROP in CONTEXT.
+If CONTEXT is t, get it from the subtitles in the current buffer
+before point."
+	(if (eq context t)
+		(save-restriction
+			(widen)
+			(setq context (subed-record-compile--process-selection (subed-subtitle-list (point-min) (1- (point)))))))
+  (plist-get
+	 (seq-find (lambda (o) (plist-get o prop))
+						 (reverse context))
+	 prop))
+
 (defun subed-record-compile-set-first-property-from-context (result properties &optional context)
+	"Look for the last time the property was set in CONTEXT, and use that.
+CONTEXT is a list of plists."
 	(when result
-		(dolist (prop properties)
-			(when (and (null (plist-get (car result) (car prop)))
-								 (plist-get context (car prop)))
-				(setcar result (plist-put (car result) (car prop) (plist-get context (car prop)))))))
+		(let ((reversed-context (reverse context))
+					found)
+			(dolist (prop properties)
+				(unless (plist-get (car result) (car prop))
+					(setq found (seq-find (lambda (o) (plist-get o (car prop)))
+																reversed-context))
+					(when found
+						(setcar result (plist-put (car result) (car prop)
+																			(plist-get found (car prop)))))))))
 	result)
 
 (defun subed-record-compile-add-media-file-by-default (list &optional context)
@@ -546,8 +566,12 @@ If CONTEXT is specified, copy those settings."
 							(plist-get context :audio-file)
 						(save-excursion (if (region-active-p) (goto-char (min (point) (mark)))
 															(goto-char (point-min)))
-														(or (subed-record-media-file) (subed-media-file)))))
+														(and (derived-mode-p 'subed-mode)
+																 (or (subed-record-media-file) (subed-media-file))))))
 				 (properties '((:audio-file "#\\+AUDIO: \\(.+?\\)\\(\n\\|$\\)")
+											 (:av-offset "#\\+AV_OFFSET: \\(.+?\\)\\(\n\\|$\\)"
+																	 (lambda (val)
+																		 (string-to-number (match-string 1 val))))
                        (:trim "#\\+TRIM: \\(.+?\\) *\\(\n\\|$\\)"
                               (lambda (val)
                                 (subed-record-get-trim-info (match-string 1 val))))
@@ -565,7 +589,7 @@ If CONTEXT is specified, copy those settings."
 					(subed-record-compile-set-first-property-from-context
 					 result properties
 					 (append context
-									 (list :audio-file audio-file))))
+									 (list (list :audio-file audio-file)))))
 		(setq result
 					(subed-record-compile-copy-previous-property-if-nil
 					 result
@@ -946,8 +970,8 @@ Compile the video for just that section."
   "Copy the ffmpeg command."
   (interactive (list (if (region-active-p) (min (point) (mark)) (point-min))
                      (if (region-active-p) (max (point) (mark)) (point-max))
-                     '(video audio subtitles text)))
-  (setq include (or include '(video audio subtitles text)))
+                     '(video audio subtitles open-captions)))
+  (setq include (or include '(video audio subtitles open-captions)))
   (let* ((selection
           (subed-record-compile-get-base-selection (or beg (point-min))
                                        (or end (point-max))))
@@ -957,20 +981,31 @@ Compile the video for just that section."
 					(mapconcat
 					 (lambda (output-group)
 						 (let ((compile-media-output-video-width
-										(if (plist-get :width (car (cdr output-group)))
-												(string-to-number (plist-get :width (car (cdr output-group))))
-											compile-media-output-video-width))
+										(or
+										 (plist-get (car (cdr output-group)) :width)
+										 compile-media-output-video-width))
 									 (compile-media-output-video-height
-										(if (plist-get :height (car (cdr output-group)))
-												(string-to-number (plist-get :height (car (cdr output-group))))
-											compile-media-output-video-height))))
-						 (compile-media-get-command
-							(seq-filter
-							 (lambda (track) (member (car track) include))
-							 (subed-record-compile--format-tracks (cdr output-group)))
-							(car output-group)))
+										(or
+										 (plist-get (car (cdr output-group)) :height)
+										 compile-media-output-video-height)))
+							 (compile-media-get-command
+								(seq-filter
+								 (lambda (track) (member (car track) include))
+								 (subed-record-compile--format-tracks (cdr output-group)))
+								(car output-group))))
 					 output-groups
 					 "\n"))
+		(when (called-interactively-p 'any)
+			(kill-new result))
+		result))
+
+(defun subed-record-compile-audio-get-command (&optional beg end include play-afterwards after-func)
+  "Copy the ffmpeg command."
+  (interactive (list (if (region-active-p) (min (point) (mark)) (point-min))
+                     (if (region-active-p) (max (point) (mark)) (point-max))
+                     '(audio subtitles)))
+  (setq include (or include '(audio subtitles)))
+	(let ((result (subed-record-compile-video-get-command beg end include play-afterwards after-func)))
 		(when (called-interactively-p 'any)
 			(kill-new result))
 		result))
@@ -1825,6 +1860,36 @@ If called with \\[universal-argument], do not crop, redact, or scale."
 		 start
 		 (point))))
 
+;;; Dealing with desynced audio
+
+;;;###autoload
+(defun subed-record-collect-av-offsets ()
+  "Collect AV offsets."
+  (interactive)
+	(let* (last-start
+				 (result
+					(reverse (seq-keep
+										(lambda (o)
+											(let ((offset (subed-record-get-directive "#+AV_OFFSET" (elt o 4))))
+												(when offset
+													(prog1 (list offset
+																			 (elt o 1)
+																			 (and last-start (1- last-start)))
+														(setq last-start (elt o 1))))))
+										(reverse (subed-subtitle-list)))))
+				 s)
+		(when (called-interactively-p 'any)
+			(setq s (mapconcat (lambda (o) (format "| %s | %s | %s |" (elt o 0)
+																						 (compile-media-msecs-to-timestamp (elt o 1))
+																						 (if (elt o 2)
+																								 (compile-media-msecs-to-timestamp (elt o 2))
+																							 "end")))
+												 result "\n"))
+			(kill-new
+			 (message "%s" s)))
+		result))
+
 (provide 'subed-record)
+
 
 ;;; subed-record.el ends here
