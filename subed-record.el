@@ -31,7 +31,7 @@
 ;; #+OUTPUT:
 ;; #+AUDIO:
 ;; #+CLOSED_CAPTIONS
-;; #+OPEN_CAPTIONS
+;; #+OPEN_CAPTIONS :align "center center" :font-size 30
 ;; #+CHAPTERS: text
 ;; #+SKIP
 ;; #+WIDTH
@@ -419,19 +419,20 @@ modified list of plists."
 	(let (open-captions)
 		(when context
 			(setq open-captions (plist-get context :open-captions)))
-		(mapcar (lambda (info)
-							(when (string-match "#\\+CLOSED_CAPTIONS" (or (plist-get info :comment) ""))
-								(setq open-captions nil))
-							(when (string-match "#\\+OPEN_CAPTIONS *\\(.*\\)" (or (plist-get info :comment) ""))
-								(setq open-captions
-											(if (> (length (match-string 1 (plist-get info :comment))) 0)
-													(subed-record-parse-attributes (match-string 1 (plist-get info :comment)))
-												t)))
-							(when open-captions
-								(plist-put info :description (plist-get info :caption)))
-							(plist-put info :open-captions open-captions)
-							info)
-						list)))
+		(mapcar
+		 (lambda (info)
+			 (when (string-match "#\\+CLOSED_CAPTIONS" (or (plist-get info :comment) ""))
+				 (setq open-captions nil))
+			 (when (string-match "#\\+OPEN_CAPTIONS:? *\\(.*\\)" (or (plist-get info :comment) ""))
+				 (setq open-captions
+							 (if (> (length (match-string 1 (plist-get info :comment))) 0)
+									 (append							; merge instead of replacing
+										(subed-record-parse-attributes (match-string 1 (plist-get info :comment)))
+										open-captions)
+								 t)))
+			 (plist-put info :open-captions open-captions)
+			 info)
+		 list)))
 
 (defun subed-record-compile-get-properties-from-comment (info properties)
 	"Move info from comment into properties.
@@ -493,7 +494,7 @@ CONTEXT is a list of plists."
 
 (defun subed-record-compile-get-visuals-from-org (list &optional context)
   "Get visual information from Org syntax and store it in INFO."
-	(let* ((properties '((:description "#\\+CAPTION: \\(.+?\\)\\(\n\\|$\\)")
+	(let* ((properties '((:redact "#\\+REDACT: \\(.+?\\) *\\(\n\\|$\\)")
 											 (:visual-file "\\[\\[\\(?:file:\\)?\\([^]]+?\\)\\].+\n?")
 											 (:visual-start "#\\+VISUAL_START: \\(.+?\\) *\\(\n\\|$\\)")
 											 (:visual-stop "#\\+VISUAL_START: \\(.+?\\) *\\(\n\\|$\\)")
@@ -525,8 +526,6 @@ You can get the value with `subed-record-get-directive'."
               o
               (if (string-match " *--> *" o) " *--> *" "-"))))
    (split-string value ", *")))
-
-(declare-function subed-waveform--update-overlay-svg "subed-waveform")
 
 (defun subed-record-show-trims-in-waveform (overlay)
   "Show trimmed-away areas as translucent gray rectangles in OVERLAY.
@@ -630,29 +629,36 @@ the cues."
 	(save-restriction
 		(widen)
 		(let ((previous-captions (subed-record-compile--process-selection (subed-subtitle-list (point-min) (1- beg)))))
-			;; copy :output, :audio-file
-			(subed-record-compile--process-selection (subed-subtitle-list beg end) (car (last previous-captions))))))
+			;; copy :output, :audio-file, :visual-file, :redact, :crop
+			(subed-record-compile--process-selection (subed-subtitle-list beg end) previous-captions))))
 
 (defun subed-record-compile--format-subtitles (list)
   "Make a temporary file containing the captions from LIST, set one after the other."
   (when list
     (let ((subtitle-file (make-temp-file "captions" nil ".vtt")))
-			(subed-record-compile-subtitles subtitle-file list)
+			(subed-record-compile-subtitles list subtitle-file)
 			subtitle-file)))
 
 (defun subed-record-compile--format-tracks (list &optional include)
-  "Prepare LIST for use in `compile-media.'"
-	(setq include (or include '(text audio video subtitles chapters)))
-	(let ((text (and (member 'text include) (subed-record-compile--selection-descriptions list)))
+  "Prepare LIST for use in `compile-media.'
+LIST should be a list of plists."
+	(setq include (or include '(open-captions audio video subtitles chapters)))
+	(let (
+				;; This handles open captions.
+				(open-captions (and (member 'open-captions include)
+														(subed-record-compile--selection-open-captions list)))
 				(video (and (member 'video include) (subed-record-compile--selection-visuals list)))
 				(audio (and (member 'audio include) (subed-record-compile--selection-audio list)))
+				;; This generates a separate subtitle file
         (subtitles (and (member 'subtitles include) (subed-record-adjust-subtitle-list list)))
 				(chapters (and (member 'chapters include) (subed-record-compile--selection-chapters list))))
 		(append
 		 (when video (list (cons 'video video)))
 		 (when audio (list (cons 'audio audio)))
-		 (when text (list (cons 'text text)))
-		 (when chapters (list (cons 'chapters chapters)))
+		 (when open-captions (list (cons 'open-captions open-captions)))
+		 (when (and chapters
+								(not (string= "" (plist-get (car chapters) :text))))
+			 (list (cons 'chapters chapters)))
      (when subtitles (list (cons 'subtitles (list :subtitles subtitles)))))))
 
 (defun subed-record-compile-get-selection-for-region (beg end)
@@ -698,20 +704,24 @@ except the last one."
                   result))))
       (nreverse result))))
 
-(defun subed-record-compile--selection-descriptions (selection)
-	"Return selection segments containing descriptions or open captions."
+(defun subed-record-compile--selection-open-captions (selection)
+	"Return selection segments for open captions."
 	(let ((start-time 0))
 		(seq-keep
 		 (lambda (entry)
 			 (prog1
-					 (when (plist-get entry :description)
-						 (list :start-ms start-time
-									 :stop-ms (+ start-time (- (plist-get entry :stop-ms)
-																						 (plist-get entry :start-ms)))
-									 :text (plist-get entry :description)))
+					 (when (plist-get entry :open-captions)
+						 (append
+							(list :start-ms start-time
+										:stop-ms (+ start-time (- (plist-get entry :stop-ms)
+																							(plist-get entry :start-ms)))
+										:text (plist-get entry :caption))
+							(plist-get entry :open-captions)
+							nil))
 				 (setq start-time (+ start-time
 														 (- (plist-get entry :stop-ms)
-																(plist-get entry :start-ms))))))
+																(plist-get entry :start-ms))
+														 1))))
 		 selection)))
 
 (defun subed-record-compile--selection-chapters (selection)
@@ -875,8 +885,8 @@ Returns an audio track."
 INCLUDE should be a list of the form (video audio subtitles)."
   (interactive (list (if (region-active-p) (min (point) (mark)) (point-min))
                      (if (region-active-p) (max (point) (mark)) (point-max))
-                     '(video audio subtitles text chapters)))
-  (setq include (or include '(video audio subtitles text chapters)))
+                     '(video audio subtitles open-captions chapters)))
+  (setq include (or include '(video audio subtitles open-captions chapters)))
   (let* ((selection
           (subed-record-compile-get-base-selection (or beg (point-min))
                                        (or end (point-max))))
