@@ -49,7 +49,7 @@
 ;; For more information, see README.org.
 
 (require 'compile-media)
-
+(require 'subed)
 (declare-function subed-waveform--update-overlay-svg "subed-waveform")
 (declare-function subed-create-file "subed-common")
 (declare-function subed-word-data-compare-normalized-string-distance "subed-word-data")
@@ -1481,39 +1481,59 @@ If START-TIME and STOP-TIME are specified, consider only those times."
 						 (best-score 1.0))
 				;; start of window
         (cl-loop
-				 for i from start to all-words-len
+				 for i from start to (1- all-words-len)
 				 do
-				 (cl-loop
-          for flex from fuzz-before to (min (- all-words-len i) fuzz-after)
-          do
-					;; fuzz the window length
-          (let ((current-len (+ target-word-count flex)))
-            (when (> current-len 0)
-              (let* ((window (seq-subseq all-words i (min all-words-len (+ i current-len))))
-                     (window-string (string-join (mapcar (lambda (o) (alist-get 'text o)) window) " "))
-                     (window-score (/ (string-distance window-string target-words)
-                                      (* 1.0 (max (length window-string)
-                                                  target-string-length)))))
-                (when (and (< window-score subed-word-data-compare-normalized-string-distance-threshold)
-                           (< window-score best-score))
-                  (setq best-score window-score)
-                  (setq best-window `((start . ,(floor (alist-get 'start (car window))))
-                                      (end . ,(floor (alist-get 'end (car (last window)))))
-                                      (window . ,window)
-                                      (score . ,window-score)
-																			(missing . ,missing)
-                                      (window-string . ,window-string)
-                                      (target . ,target-words)))
-									(setq missing nil)))))
-					(when best-window
-						;; Possibly overlapping, compare scores
-						(if (and (eq (alist-get 'end (car results))
-												 (alist-get 'end best-window)))
-								(when (< (alist-get 'score best-window)
-												 (alist-get 'score (car results)))
-									(setf (car results) best-window))
-							(push best-window results))
-						(setq start (+ start (length (alist-get 'window best-window)))))))
+				 ;; if there are spaces, treat it as a full-phrase match
+				 (if (string-match " " (alist-get 'text (elt all-words i)))
+						 (let* ((window-string (alist-get 'text (elt all-words i)))
+										(window-score
+										 (/ (string-distance window-string target-words)
+												(* 1.0 (max (length window-string)
+																		target-string-length)))))
+							 (when (and (< window-score subed-word-data-compare-normalized-string-distance-threshold)
+													(< window-score best-score))
+								 (setq best-window
+											 `((start . ,(alist-get 'start (elt all-words i)))
+												 (end . ,(alist-get 'end (elt all-words i)))
+												 (window . ,(elt all-words i))
+												 (score . ,window-score)
+												 (missing . ,missing)
+												 (window-string . ,window-string)
+												 (target . ,target-words)))
+								 (push best-window results)
+								 (setq missing nil)))
+					 ;; otherwise, match by word
+					 (cl-loop
+						for flex from fuzz-before to (min (- all-words-len i) fuzz-after)
+						do
+						;; fuzz the window length
+						(let ((current-len (+ target-word-count flex)))
+							(when (> current-len 0)
+								(let* ((window (seq-subseq all-words i (min all-words-len (+ i current-len))))
+											 (window-string (string-join (mapcar (lambda (o) (alist-get 'text o)) window) " "))
+											 (window-score (/ (string-distance window-string target-words)
+																				(* 1.0 (max (length window-string)
+																										target-string-length)))))
+									(when (and (< window-score subed-word-data-compare-normalized-string-distance-threshold)
+														 (< window-score best-score))
+										(setq best-score window-score)
+										(setq best-window `((start . ,(floor (alist-get 'start (car window))))
+																				(end . ,(floor (alist-get 'end (car (last window)))))
+																				(window . ,window)
+																				(score . ,window-score)
+																				(missing . ,missing)
+																				(window-string . ,window-string)
+																				(target . ,target-words)))
+										(setq missing nil)))))
+						(when best-window
+							;; Possibly overlapping, compare scores
+							(if (and (eq (alist-get 'end (car results))
+													 (alist-get 'end best-window)))
+									(when (< (alist-get 'score best-window)
+													 (alist-get 'score (car results)))
+										(setf (car results) best-window))
+								(push best-window results))
+							(setq start (+ start (length (alist-get 'window best-window))))))))
 				(unless best-window
 					(setq missing (cons target-words missing)))))
     (setq results (nreverse results))
